@@ -1,0 +1,163 @@
+{
+  "run_id": "20260718-154942-v6-current",
+  "version": "v6-current",
+  "label": "Current architecture, fixed harness: hybrid dense+BM25 RRF retrieval, gemini-2.5-flash, scale-aware XBRL compare, judge sees retrieved context",
+  "created_at": "2026-07-18T15:49:42Z",
+  "config": {
+    "prompt_version": "v6-current",
+    "extraction_model": "gemini-2.5-flash",
+    "synthesis_model": "gemini-2.5-flash",
+    "retrieval": "hybrid-dense+bm25-rrf",
+    "tolerance": 0.01
+  },
+  "extraction": {
+    "scored": 6,
+    "total": 6,
+    "exact_matches": 3,
+    "tolerance_matches": 3,
+    "exact_rate": 0.5,
+    "tolerance_rate": 0.5,
+    "tolerance": 0.01,
+    "cases": [
+      {
+        "metric": "revenue",
+        "cik": "0000320193",
+        "fiscal_period": "FY2025",
+        "expected": "416161000000.0",
+        "actual": "313,695",
+        "confidence": 0.9,
+        "match": false,
+        "rel_err": 0.9999992462172093,
+        "status": "ok"
+      },
+      {
+        "metric": "net income",
+        "cik": "0000320193",
+        "fiscal_period": "FY2025",
+        "expected": "112010000000.0",
+        "actual": "112,010",
+        "confidence": 0.9,
+        "match": true,
+        "rel_err": 0.0,
+        "status": "ok"
+      },
+      {
+        "metric": "operating income",
+        "cik": "0000320193",
+        "fiscal_period": "FY2025",
+        "expected": "133050000000.0",
+        "actual": "53,174",
+        "confidence": 0.9,
+        "match": false,
+        "rel_err": 0.9999996003457347,
+        "status": "ok"
+      },
+      {
+        "metric": "revenue",
+        "cik": "0000789019",
+        "fiscal_period": "FY2025",
+        "expected": "281724000000.0",
+        "actual": "241,832",
+        "confidence": 0.95,
+        "match": false,
+        "rel_err": 0.9999991415995797,
+        "status": "ok"
+      },
+      {
+        "metric": "net income",
+        "cik": "0000789019",
+        "fiscal_period": "FY2025",
+        "expected": "101832000000.0",
+        "actual": "101,832",
+        "confidence": 0.9,
+        "match": true,
+        "rel_err": 0.0,
+        "status": "ok"
+      },
+      {
+        "metric": "operating income",
+        "cik": "0000789019",
+        "fiscal_period": "FY2025",
+        "expected": "128528000000.0",
+        "actual": "128,528",
+        "confidence": 0.9,
+        "match": true,
+        "rel_err": 0.0,
+        "status": "ok"
+      }
+    ]
+  },
+  "qa_faithfulness": {
+    "scored": 5,
+    "total": 5,
+    "faithfulness": 0.38,
+    "relevance": 0.7,
+    "supported_rate": 0.2,
+    "cases": [
+      {
+        "question": "What were Apple's main revenue drivers in the most recent fiscal year?",
+        "faithfulness": 1.0,
+        "relevance": 1.0,
+        "supported": true,
+        "unsupported_claims": [],
+        "rationale": "The answer accurately states that the provided context does not contain information for the most recent fiscal year, which is true as the context only covers up to 2009.",
+        "status": "ok"
+      },
+      {
+        "question": "What are the primary risk factors Apple discloses?",
+        "faithfulness": 0.0,
+        "relevance": 0.5,
+        "supported": false,
+        "unsupported_claims": [
+          "the context does not provide the specific content of these risk factors",
+          "the primary risk factors Apple discloses cannot be determined from the information given"
+        ],
+        "rationale": "The answer incorrectly states that the context does not provide specific risk factors, when in fact, it explicitly lists several.",
+        "status": "ok"
+      },
+      {
+        "question": "How did Apple's services segment perform?",
+        "faithfulness": 0.9,
+        "relevance": 1.0,
+        "supported": false,
+        "unsupported_claims": [
+          "[AAPL · Item 4]"
+        ],
+        "rationale": "The answer accurately states how Apple's services net sales performed based on the provided context, but the citation is not supported by the context.",
+        "status": "ok"
+      },
+      {
+        "question": "What were Microsoft's most significant revenue segments?",
+        "faithfulness": 0.0,
+        "relevance": 0.0,
+        "supported": false,
+        "unsupported_claims": [
+          "Microsoft Cloud revenue",
+          "Xbox Cloud Gaming",
+          "Advertising",
+          "Other cloud services"
+        ],
+        "rationale": "The answer incorrectly identifies sub-components and aggregated metrics as the most significant revenue segments, failing to list the primary segments (Productivity and Business Processes, Intelligent Cloud, and More Personal Computing) explicitly detailed with revenue figures in the context's financial tables.",
+        "status": "ok"
+      },
+      {
+        "question": "What risks does Microsoft cite around its cloud business?",
+        "faithfulness": 0.0,
+        "relevance": 1.0,
+        "supported": false,
+        "unsupported_claims": [
+          "Microsoft's cloud business faces several risks, including intense competition, the need for significant investments in infrastructure and data centers, and the potential for declining margins due to pricing pressure.",
+          "The cloud and server business is highly competitive, with numerous companies offering various cloud-based solutions.",
+          "Microsoft anticipates continued pricing pressure as competitors introduce new services and pricing models.",
+          "Microsoft must continue to invest significantly in its cloud infrastructure, including data centers, networking, and other technologies, to support the growth and demand for its cloud services.",
+          "These investments are crucial for maintaining competitiveness and meeting customer needs.",
+          "The competitive landscape and pricing pressure in the cloud market could lead to declining margins for Microsoft's cloud offerings.",
+          "This is a common challenge in rapidly evolving technology markets where companies often compete on price to gain market share."
+        ],
+        "rationale": "The answer provides claims about Microsoft's cloud business risks, but no context was retrieved to support these claims.",
+        "status": "ok"
+      }
+    ]
+  },
+  "seed": false
+}

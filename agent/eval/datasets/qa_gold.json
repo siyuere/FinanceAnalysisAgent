@@ -1,0 +1,9 @@
+{
+  "cases": [
+    {"company": "AAPL", "question": "What were Apple's main revenue drivers in the most recent fiscal year?"},
+    {"company": "AAPL", "question": "What are the primary risk factors Apple discloses?"},
+    {"company": "AAPL", "question": "How did Apple's services segment perform?"},
+    {"company": "MSFT", "question": "What were Microsoft's most significant revenue segments?"},
+    {"company": "MSFT", "question": "What risks does Microsoft cite around its cloud business?"}
+  ]
+}

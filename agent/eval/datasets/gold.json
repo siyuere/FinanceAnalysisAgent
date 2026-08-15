@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"ticker": "AAPL", "cik": "0000320193", "metric": "revenue", "fiscal_period": "FY2025"},
+    {"ticker": "AAPL", "cik": "0000320193", "metric": "net income", "fiscal_period": "FY2025"},
+    {"ticker": "AAPL", "cik": "0000320193", "metric": "operating income", "fiscal_period": "FY2025"},
+    {"ticker": "MSFT", "cik": "0000789019", "metric": "revenue", "fiscal_period": "FY2025"},
+    {"ticker": "MSFT", "cik": "0000789019", "metric": "net income", "fiscal_period": "FY2025"},
+    {"ticker": "MSFT", "cik": "0000789019", "metric": "operating income", "fiscal_period": "FY2025"}
+  ]
+}
