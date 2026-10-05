@@ -559,6 +559,45 @@ async def _review_reject_impl(item_id, by, comment):
     typer.echo(f"✓ Rejected item {item_id}")
 
 
+@app.command("eval-gate")
+def eval_gate(
+    run_id: Optional[str] = typer.Option(
+        None, help="Run to check (default: the newest recorded run)"
+    ),
+    min_extraction: float = typer.Option(
+        ..., help="Floor for extraction within-tolerance rate (0..1)"
+    ),
+    min_faithfulness: float = typer.Option(
+        ..., help="Floor for mean Q&A judge faithfulness (0..1)"
+    ),
+):
+    """Fail (exit 1) if a recorded eval run scores below the floors. Used by CI."""
+    from agent.eval.gate import check_gate
+    from agent.eval.store import get_run, list_runs
+
+    if run_id:
+        record = get_run(run_id)
+    else:
+        runs = list_runs()
+        record = runs[-1] if runs else None
+    if record is None:
+        typer.echo(f"✗ No eval run found{f' with id {run_id}' if run_id else ''}", err=True)
+        raise typer.Exit(1)
+
+    result = check_gate(record, min_extraction, min_faithfulness)
+    ext, qa = record.extraction, record.qa_faithfulness
+    typer.echo(
+        f"Run {record.run_id}: extraction {ext.tolerance_rate:.2f} "
+        f"(floor {min_extraction:.2f}), faithfulness {qa.faithfulness:.2f} "
+        f"(floor {min_faithfulness:.2f})"
+    )
+    if not result.passed:
+        for failure in result.failures:
+            typer.echo(f"✗ {failure}", err=True)
+        raise typer.Exit(1)
+    typer.echo("✓ Eval gate passed")
+
+
 @app.command()
 def init():
     """Initialize the database."""
