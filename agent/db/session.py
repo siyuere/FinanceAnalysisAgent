@@ -39,6 +39,17 @@ async def init_db():
         # table that uses it is created.
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
+        # Indexes for the pgvector retrieval backend. Raw SQL with IF NOT EXISTS
+        # (rather than model-level Index objects) so they are added to databases
+        # whose tables predate them — create_all never alters existing tables.
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_chunk_embedding_hnsw "
+            "ON chunks USING hnsw (embedding vector_cosine_ops)"
+        ))
+        await conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_chunk_text_fts "
+            "ON chunks USING gin (to_tsvector('english'::regconfig, text))"
+        ))
 
 
 async def close_db():

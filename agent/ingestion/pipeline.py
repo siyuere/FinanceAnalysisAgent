@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent.config import settings
 from agent.db.models import Company, Filing, Chunk, XBRLFact
 from agent.db.session import async_session_factory
 from agent.ingestion import openbb_client
@@ -27,6 +28,8 @@ async def _index_chunks_in_milvus(chunk_rows: list[Chunk], filing: Filing) -> No
     a crash between this upsert and that commit leaves at most a few orphan
     vectors, which a reindex removes.
     """
+    if settings.vector_backend != "milvus":
+        return
     rows = [
         {
             "dense_embedding": chunk.embedding,
@@ -156,13 +159,13 @@ async def repair_incomplete_filings(apply: bool = False) -> list[dict]:
         ]
 
         if apply and rows:
-            store = get_milvus_store()
             filing_ids = [row.id for row in rows]
             # Chunk/Filing have no FK cascade, so delete children explicitly.
             # Milvus first: if Postgres deletion then fails, orphan vectors
             # are worse than re-deletable ones.
-            for filing_id in filing_ids:
-                await store.delete_by_filing(filing_id)
+            if settings.vector_backend == "milvus":
+                for filing_id in filing_ids:
+                    await get_milvus_store().delete_by_filing(filing_id)
             await session.execute(delete(Chunk).where(Chunk.filing_id.in_(filing_ids)))
             await session.execute(delete(Filing).where(Filing.id.in_(filing_ids)))
             await session.commit()
@@ -389,7 +392,8 @@ async def ingest_company_filings(
         cik = await openbb_client.get_cik(ticker)
 
     # Ensure the Milvus collection exists before any chunk upsert.
-    await get_milvus_store().init_collection()
+    if settings.vector_backend == "milvus":
+        await get_milvus_store().init_collection()
 
     filing_refs = await openbb_client.list_filings(ticker, forms, limit)
 

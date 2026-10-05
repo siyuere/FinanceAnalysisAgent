@@ -10,7 +10,10 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from sqlalchemy import text
+
 from agent.chat.outer_agent import stream_chat
+from agent.config import settings
 from agent.db import init_db, close_db, async_session_factory
 from agent.graph.build import run_query
 from agent.llm.vertex import VertexProvider
@@ -51,8 +54,10 @@ class ChatRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage app startup and shutdown."""
-    await init_db()
-    await init_milvus()
+    if settings.init_db_on_startup:
+        await init_db()
+    if settings.vector_backend == "milvus":
+        await init_milvus()
     # One authenticated Vertex client for the chat agent's lifetime.
     app.state.llm = VertexProvider()
     yield
@@ -134,9 +139,24 @@ async def chat_stream_endpoint(request: ChatRequest) -> StreamingResponse:
 
 
 @app.get("/health")
+@app.get("/healthz")
 async def health_check():
-    """Health check endpoint."""
+    """Liveness: the process is up and serving. Deliberately touches no
+    dependency — a database outage should not get every API pod restarted."""
     return {"status": "ok"}
+
+
+@app.get("/readyz")
+async def readiness_check():
+    """Readiness: can this pod serve a query right now? Checks Postgres, which
+    every query path needs; a failure takes the pod out of the Service until
+    the database is back, without restarting it."""
+    try:
+        async with async_session_factory() as session:
+            await session.execute(text("SELECT 1"))
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"database unavailable: {e}")
+    return {"status": "ready"}
 
 
 @app.get("/eval/runs")

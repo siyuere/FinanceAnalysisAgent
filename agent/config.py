@@ -1,5 +1,7 @@
 """Configuration management."""
 
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +28,12 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = 384  # dimension of `embedding_model` output
 
-    # Milvus (vector store for filing chunks)
+    # Vector backend for chunk retrieval: "pgvector" (default — dense + Postgres
+    # full-text, RRF-fused, no extra service) or "milvus" (dense + BM25 in Milvus /
+    # Zilliz Cloud). The containerised and Kubernetes paths use pgvector.
+    vector_backend: Literal["pgvector", "milvus"] = "pgvector"
+
+    # Milvus (only used when vector_backend == "milvus")
     # For local dev without a server, set milvus_uri to a file path (Milvus
     # Lite), e.g. "./milvus.db". For a server, use "http://host:19530".
     milvus_uri: str = "http://localhost:19530"
@@ -53,6 +60,9 @@ class Settings(BaseSettings):
 
     # Application
     log_level: str = "INFO"
+    # Create tables/indexes when the API starts. Kubernetes sets this false and
+    # runs `filing-agent init` as a Job instead, so replicas don't race on DDL.
+    init_db_on_startup: bool = True
 
 
 def get_settings() -> Settings:
