@@ -1,6 +1,5 @@
 """Tests for filing chunking logic."""
 
-import pytest
 
 from agent.ingestion.parser import chunk_text, split_by_sections, parse_filing
 

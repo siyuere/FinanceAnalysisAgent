@@ -2,7 +2,6 @@
 
 import re
 import tiktoken
-from typing import Optional
 from dataclasses import dataclass
 
 from bs4 import BeautifulSoup
@@ -69,7 +68,7 @@ def clean_html(html_text: str) -> str:
 
     text = soup.get_text(separator="\n", strip=True)
     lines = [line.strip() for line in text.split("\n")]
-    text = "\n".join([l for l in lines if l])
+    text = "\n".join([line for line in lines if line])
 
     return text
 

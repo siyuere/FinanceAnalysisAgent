@@ -1,6 +1,5 @@
 """Build and wire the LangGraph state machine."""
 
-import asyncio
 from typing import Optional
 
 from langchain_core.messages import HumanMessage

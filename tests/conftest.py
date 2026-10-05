@@ -1,6 +1,5 @@
 """Pytest configuration and fixtures."""
 
-import asyncio
 from typing import Type
 
 import pytest
@@ -9,7 +8,6 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
 from agent.db.models import Base
-from agent.llm.base import LLMProvider
 from pydantic import BaseModel
 
 
