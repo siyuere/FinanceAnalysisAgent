@@ -1,3 +1,9 @@
+# Whole application: `docker compose up --build`, then open http://localhost:8080
+#
+# Needs a .env with GCP_PROJECT_ID (see .env.example) and Google Application
+# Default Credentials on the host (`gcloud auth application-default login`),
+# which are mounted read-only into the API container — never baked into an image.
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -14,6 +20,40 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  api:
+    build: .
+    image: filing-agent-api:local
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Overrides .env, whose DATABASE_URL points at localhost for host-run dev.
+      DATABASE_URL: postgresql+asyncpg://filing_agent:filing_agent@postgres:5432/filings
+      VECTOR_BACKEND: ${VECTOR_BACKEND:-pgvector}
+      GOOGLE_APPLICATION_CREDENTIALS: /var/secrets/gcp/adc.json
+    volumes:
+      - ${GCP_ADC_FILE:-~/.config/gcloud/application_default_credentials.json}:/var/secrets/gcp/adc.json:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  frontend:
+    build: ./frontend
+    image: filing-agent-frontend:local
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

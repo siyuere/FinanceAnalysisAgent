@@ -1,0 +1,21 @@
+# Only pyproject.toml and agent/ are copied into the API image; keep everything
+# else out of the build context.
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+*.egg-info
+.env
+.env.*
+!.env.example
+tests
+frontend
+k8s
+terraform
+scripts
+*.md
+milvus.db

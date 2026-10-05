@@ -1,0 +1,21 @@
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    # The SPA calls the API on the same origin, without an /api prefix (see
+    # vite.config.ts), so the API's own paths are proxied through.
+    location ~ ^/(chat|query|eval|health|healthz|readyz)(/|$) {
+        proxy_pass ${API_UPSTREAM};
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # /chat/stream is Server-Sent Events: don't buffer, don't time out mid-answer.
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
