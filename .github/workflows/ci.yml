@@ -63,6 +63,41 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  terraform:
+    name: Terraform fmt, validate, plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # OIDC token for workload identity federation
+    defaults:
+      run:
+        working-directory: terraform
+    env:
+      # Set as repository variables from `terraform output` after the first
+      # local apply. Until then, plan is skipped and fmt/validate still run.
+      WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      CI_SERVICE_ACCOUNT: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+      - name: Authenticate to GCP (no stored key)
+        if: github.event_name == 'pull_request' && env.WIF_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.CI_SERVICE_ACCOUNT }}
+      - name: Plan
+        if: github.event_name == 'pull_request' && env.WIF_PROVIDER != ''
+        run: |
+          terraform init -reconfigure -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform plan -input=false -lock=false -var="project_id=${{ vars.GCP_PROJECT_ID }}" -var="state_bucket=${{ vars.TF_STATE_BUCKET }}" -var="region=${{ vars.GCP_REGION }}"
+
   images:
     name: Build image (${{ matrix.image }})
     needs: [python, frontend]
@@ -70,6 +105,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     strategy:
       matrix:
         include:
@@ -80,6 +116,10 @@ jobs:
     env:
       # Only main publishes; pull requests build to prove the Dockerfile works.
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # Artifact Registry (from terraform/) is an additional target once the
+      # repository variables exist; GHCR alone needs no cloud account.
+      GAR_REGISTRY: ${{ vars.GAR_REGISTRY }}
+      WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -92,11 +132,30 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Authenticate to GCP (no stored key)
+        if: env.PUBLISH == 'true' && env.WIF_PROVIDER != ''
+        id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Log in to Artifact Registry
+        if: env.PUBLISH == 'true' && env.WIF_PROVIDER != ''
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.GCP_REGION }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
+
       - name: Tags
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          images: |
+            ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+            ${{ env.WIF_PROVIDER != '' && format('{0}/{1}', env.GAR_REGISTRY, matrix.image) || '' }}
           tags: |
             type=sha,format=long,prefix=
             type=raw,value=latest,enable={{is_default_branch}}

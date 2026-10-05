@@ -73,3 +73,11 @@ temp/
 node_modules/
 frontend/dist/
 frontend/.vite/
+
+# Terraform
+terraform/.terraform/
+*.tfstate
+*.tfstate.*
+terraform/terraform.tfvars
+*.tfplan
+k8s/.build/
