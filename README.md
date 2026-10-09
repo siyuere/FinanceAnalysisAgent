@@ -1,6 +1,106 @@
 # Filing Analysis Agent
+[![CI](https://github.com/siyuere/FinanceAnalysisAgent/actions/workflows/ci.yml/badge.svg)](https://github.com/siyuere/FinanceAnalysisAgent/actions/workflows/ci.yml)
 
-An async SEC filing analysis agent. It ingests 10-K/10-Q filings via the OpenBB Platform, chunks them by section, indexes them in Milvus (hybrid dense + BM25 search), and answers questions through a LangGraph reasoning pipeline (plan → retrieve → extract → compute → synthesize) wrapped in a conversational Gemini agent. A Vue 3 frontend provides a streaming chat UI and an evaluation dashboard; an eval harness scores extractions against XBRL ground truth and prose answers with an LLM judge.
+An async SEC filing analysis agent. It ingests 10-K/10-Q filings via the OpenBB Platform, chunks them by section, indexes them for hybrid dense + lexical search (pgvector + Postgres full-text by default, or Milvus), and answers questions through a LangGraph reasoning pipeline (plan → retrieve → extract → compute → synthesize) wrapped in a conversational Gemini agent. A Vue 3 frontend provides a streaming chat UI and an evaluation dashboard; an eval harness scores extractions against XBRL ground truth and prose answers with an LLM judge.
+
+## Deployment architecture
+
+```mermaid
+flowchart LR
+    user([Browser]) --> ing[Ingress<br/>Traefik]
+    subgraph k3d["k3d cluster, namespace filing-agent"]
+        ing -- "/" --> fe[frontend<br/>nginx + Vue SPA]
+        ing -- "/chat /query /eval" --> api
+        fe -. "same paths, proxied" .-> api
+        subgraph api["api Deployment x2, HPA 2-4"]
+            pod[FastAPI + LangGraph<br/>probes: /healthz /readyz]
+        end
+        job[db-init Job<br/>filing-agent init] --> pg
+        api --> pg[(postgres StatefulSet<br/>pgvector + PVC)]
+        cm[[ConfigMap]] -.-> api
+        sec[[Secret<br/>DB URL, GCP creds]] -.-> api
+    end
+    api --> gemini[Vertex AI Gemini]
+    gh[GitHub Actions] -->|test, eval gate, build| ghcr[(GHCR / Artifact Registry)]
+    tf[Terraform] -->|registry, IAM, WIF,<br/>Secret Manager, GCS| gcp[(GCP project)]
+```
+
+## Running it
+
+Three paths, from quickest to fullest. All need a `.env` with `GCP_PROJECT_ID`
+(copy `.env.example`) and Google Application Default Credentials
+(`gcloud auth application-default login`), which are mounted into containers at
+runtime and never baked into an image.
+
+**1. Docker Compose — the quick look.** No local Python or Node needed.
+
+```bash
+docker compose up --build -d
+docker compose exec api python -m agent.cli ingest --ticker AAPL --limit 2
+open http://localhost:8080
+```
+
+You should see the chat UI; ask "How did Apple's services segment perform?" and
+get an answer with filing citations. `docker compose ps` shows `api` as
+`healthy` once `/readyz` passes.
+
+**2. Kubernetes on a local k3d cluster.**
+
+```bash
+make cluster          # k3d cluster, Traefik ingress on localhost:8081
+make deploy           # build + import images, create secrets, apply k8s/overlays/dev
+make ingest           # runs the ingest CronJob now (AAPL, MSFT; see k8s/base)
+open http://localhost:8081
+make status           # pods, services, ingress, PVC, HPA
+make destroy
+```
+
+`make deploy` ends with `Ready: http://localhost:8081` after the `db-init` Job
+completes and both API replicas pass readiness. Postgres data lives on a
+PersistentVolumeClaim: `kubectl -n filing-agent delete pod postgres-0` and the
+pod comes back with its data.
+
+**3. Terraform — the GCP footprint** (Artifact Registry, service accounts, IAM,
+workload identity federation for GitHub Actions, Secret Manager, a GCS bucket).
+No cluster is provisioned, and the cost is effectively nothing.
+
+```bash
+gsutil mb -l europe-west2 gs://<project>-tfstate      # state bucket, once
+cd terraform && cp terraform.tfvars.example terraform.tfvars   # fill in
+terraform init -backend-config="bucket=<project>-tfstate"
+terraform plan && terraform apply
+terraform output      # copy into GitHub repo variables to enable CI pushes to the registry
+terraform destroy
+```
+
+CI reads these repository variables, set from `terraform output`:
+`GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_CI_SERVICE_ACCOUNT`, `GCP_PROJECT_ID`,
+`GCP_REGION`, `GAR_REGISTRY` (the `registry_url` output) and `TF_STATE_BUCKET`.
+Until they exist, CI publishes to GHCR only and skips `terraform plan`.
+
+## Deployment design decisions
+
+- **pgvector over Milvus in the containerised paths.** Retrieval is hybrid
+  either way: dense cosine search (HNSW index) plus lexical search (Postgres
+  full-text over a GIN index), fused with Reciprocal Rank Fusion. Keeping it in
+  Postgres means one stateful service to run rather than Milvus plus etcd and
+  MinIO. Milvus/Zilliz is still available with `VECTOR_BACKEND=milvus`.
+- **Kustomize over Helm.** There is one application and one environment that
+  differs from the base only in image source and pull policy. A patch overlay
+  says that directly; a chart would add templating with nothing to template.
+- **Schema creation as a Job, with readiness gating.** API replicas don't run
+  DDL (`INIT_DB_ON_STARTUP=false`). `/readyz` selects from the schema, so a pod
+  that starts before the Job finishes receives no traffic, whatever the order.
+  Liveness (`/healthz`) checks no dependencies, so a database outage takes pods
+  out of the Service without restarting them all.
+- **No GKE cluster.** Terraform provisions the cloud footprint around the app
+  (registry, identities, secrets) but not a cluster; the app runs on a local
+  k3d cluster. CI authenticates to GCP with workload identity federation, so no
+  service-account key exists anywhere.
+- **Eval gate on recorded runs.** CI fails if the newest recorded eval run in
+  `agent/eval/runs/` scores below the floors (`filing-agent eval-gate`). It
+  checks the recorded artifact rather than re-running the harness, which would
+  need Vertex credentials and an ingested corpus in CI.
 
 ## Architecture
 
@@ -12,7 +112,7 @@ Two-level agent design (outer conversation, inner pipeline):
 Supporting layers:
 
 - **Ingestion** (`agent/ingestion/`): OpenBB Platform (openbb-sec provider) for ticker→CIK resolution, filing listing, and document fetch → section-aware chunking → embedding → Postgres + Milvus. XBRL facts from OpenBB's normalized statements are stored as ground truth.
-- **Retrieval** (`agent/retrieval/`): Milvus stores each chunk's dense vector (HNSW + cosine) and BM25 sparse vector, fused at query time with an RRF ranker. Postgres remains the source of truth; Milvus is a rebuildable index (`filing-agent reindex`).
+- **Retrieval** (`agent/retrieval/`): hybrid dense + lexical search fused with RRF. `VECTOR_BACKEND=pgvector` (default) uses pgvector (HNSW, cosine) plus Postgres full-text search; `VECTOR_BACKEND=milvus` uses Milvus dense + BM25, as a rebuildable index over Postgres (`filing-agent reindex`).
 - **Memory** (`agent/memory/`): exact XBRL fact lookups (`financial_facts`), verified-facts semantic memory, and a human-in-the-loop review queue for low-confidence extractions.
 - **Compute** (`agent/compute/`): deterministic calculator (growth rates, ratios) — no LLM arithmetic.
 - **Evaluation** (`agent/eval/`): extraction accuracy vs. XBRL ground truth plus LLM-as-judge faithfulness/relevance over Q&A cases; versioned run artifacts feed the frontend dashboard.
@@ -24,7 +124,7 @@ Supporting layers:
 
 - Python 3.12+
 - Docker (PostgreSQL 16 + pgvector image)
-- A Milvus instance — Zilliz Cloud (recommended) or self-hosted
+- Optional: a Milvus instance (Zilliz Cloud or self-hosted) for `VECTOR_BACKEND=milvus`
 - GCP project with Vertex AI enabled, `gcloud` ADC configured
 - Node.js 18+ (frontend only)
 
