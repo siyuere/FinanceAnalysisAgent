@@ -148,14 +148,15 @@ async def health_check():
 
 @app.get("/readyz")
 async def readiness_check():
-    """Readiness: can this pod serve a query right now? Checks Postgres, which
-    every query path needs; a failure takes the pod out of the Service until
-    the database is back, without restarting it."""
+    """Readiness: can this pod serve a query right now? Requires Postgres to be
+    reachable *and* migrated — selecting from `chunks` fails until the schema
+    exists, so a pod that starts before the init Job finishes gets no traffic.
+    A failure takes the pod out of the Service without restarting it."""
     try:
         async with async_session_factory() as session:
-            await session.execute(text("SELECT 1"))
+            await session.execute(text("SELECT 1 FROM chunks LIMIT 0"))
     except Exception as e:
-        raise HTTPException(status_code=503, detail=f"database unavailable: {e}")
+        raise HTTPException(status_code=503, detail=f"database not ready: {e}")
     return {"status": "ready"}
 
 
