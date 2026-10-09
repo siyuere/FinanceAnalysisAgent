@@ -1,0 +1,43 @@
+# Creates tables, the pgvector extension and the retrieval indexes. Idempotent
+# (CREATE ... IF NOT EXISTS), so re-running on every deploy is safe. API pods
+# stay unready until the schema exists (/readyz selects from it), so ordering
+# between this Job and the Deployment doesn't matter.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-init
+spec:
+  backoffLimit: 10  # retries while Postgres is still starting
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-init
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: db-init
+          image: filing-agent-api
+          args: ["init"]
+          envFrom:
+            - configMapRef:
+                name: filing-agent-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: filing-agent-secrets
+                  key: DATABASE_URL
+            - name: GCP_PROJECT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: filing-agent-secrets
+                  key: GCP_PROJECT_ID
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi

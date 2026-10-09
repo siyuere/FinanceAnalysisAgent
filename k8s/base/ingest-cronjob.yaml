@@ -1,0 +1,50 @@
+# Weekly filings refresh (`filing-agent scheduled-ingest`): already-ingested
+# filings are skipped, so each run only adds what's new. It runs in its own pod
+# with its own memory budget — ingestion loads OpenBB and the embedding model,
+# and running it inside an API pod gets that pod OOM-killed.
+# Trigger a run now: kubectl create job ingest-manual --from=cronjob/ingest
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ingest
+spec:
+  schedule: "0 6 * * 1"  # Mondays 06:00 UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ingest
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+          containers:
+            - name: ingest
+              image: filing-agent-api
+              args: ["scheduled-ingest", "--limit", "2"]
+              envFrom:
+                - configMapRef:
+                    name: filing-agent-config
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: filing-agent-secrets
+                      key: DATABASE_URL
+                - name: GCP_PROJECT_ID
+                  valueFrom:
+                    secretKeyRef:
+                      name: filing-agent-secrets
+                      key: GCP_PROJECT_ID
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 1Gi
+                limits:
+                  memory: 2Gi

@@ -1,0 +1,36 @@
+# Local k3d cluster: images built locally and imported with `k3d image import`,
+# so nothing is pulled from a registry. `make images` layers a generated overlay
+# (k8s/.build) on top of this one to pin each build's content-addressed tag.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: filing-agent
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+images:
+  - name: ghcr.io/siyuere/filing-agent-api
+    newName: filing-agent-api
+  - name: ghcr.io/siyuere/filing-agent-frontend
+    newName: filing-agent-frontend
+
+patches:
+  # Never pull: these images exist only inside the cluster's image store.
+  - target:
+      kind: (Deployment|Job)
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+  - target:
+      kind: CronJob
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/imagePullPolicy
+        value: Never
+      # A laptop cluster shouldn't ingest unattended; run it with `make ingest`.
+      - op: add
+        path: /spec/suspend
+        value: true

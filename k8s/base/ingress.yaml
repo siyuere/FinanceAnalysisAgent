@@ -1,0 +1,28 @@
+# Traefik (bundled with k3s/k3d). The SPA calls the API on the same origin
+# without an /api prefix, so the API's own path prefixes route to it directly.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: filing-agent
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /chat
+            pathType: Prefix
+            backend: {service: {name: api, port: {name: http}}}
+          - path: /query
+            pathType: Prefix
+            backend: {service: {name: api, port: {name: http}}}
+          - path: /eval
+            pathType: Prefix
+            backend: {service: {name: api, port: {name: http}}}
+          - path: /healthz
+            pathType: Exact
+            backend: {service: {name: api, port: {name: http}}}
+          - path: /readyz
+            pathType: Exact
+            backend: {service: {name: api, port: {name: http}}}
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: frontend, port: {name: http}}}

@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: filing-agent
+
+resources:
+  - postgres.yaml
+  - db-init-job.yaml
+  - ingest-cronjob.yaml
+  - api.yaml
+  - frontend.yaml
+  - ingress.yaml
+
+# Non-secret settings. Secrets (database password + URL, GCP credentials) are
+# created out of band by `make secrets` and never committed — see the Makefile.
+configMapGenerator:
+  - name: filing-agent-config
+    literals:
+      - VECTOR_BACKEND=pgvector
+      - GCP_LOCATION=us-central1
+      - GEMINI_EXTRACTION_MODEL=gemini-2.5-flash
+      - GEMINI_SYNTHESIS_MODEL=gemini-2.5-flash
+      - LOG_LEVEL=INFO
+      # Companies the ingest CronJob refreshes.
+      - SCHEDULED_TICKERS=AAPL,MSFT
+      # Schema is created by the db-init Job, not by each API replica.
+      - INIT_DB_ON_STARTUP=false
+      - GOOGLE_APPLICATION_CREDENTIALS=/var/secrets/gcp/adc.json
+
+images:
+  - name: filing-agent-api
+    newName: ghcr.io/siyuere/filing-agent-api
+    newTag: latest
+  - name: filing-agent-frontend
+    newName: ghcr.io/siyuere/filing-agent-frontend
+    newTag: latest
