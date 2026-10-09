@@ -27,7 +27,7 @@ dependencies = [
     "google-genai>=0.3",
     "typer[all]>=0.9",
     "tiktoken>=0.5",
-    "openbb>=4.7",
+    "openbb>=4.7,<5",  # 5.0 reorganised routers (no obb.regulators / obb.equity)
     "pymilvus>=2.5",
     "certifi",
 ]

@@ -27,6 +27,11 @@ RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r requirements.txt
 
+# OpenBB generates its extension interface into site-packages on first import.
+# Do it now: at runtime the venv is read-only to the non-root user, and
+# ingestion fails with "Permission denied: .../openbb/.build.lock".
+RUN python -c "import openbb; openbb.build()"
+
 # Bake the embedding model into the image so pods start without a download
 # and work with no egress to Hugging Face.
 ARG EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
@@ -53,7 +58,8 @@ WORKDIR /app
 # eval datasets and recorded runs under agent/eval/ ship with it.
 COPY --chown=app:app agent ./agent
 
-USER app
+# Numeric UID so Kubernetes runAsNonRoot can verify it (it cannot resolve names).
+USER 10001
 EXPOSE 8000
 ENTRYPOINT ["python", "-m", "agent.cli"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
