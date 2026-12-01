@@ -81,3 +81,7 @@ terraform/.terraform/
 terraform/terraform.tfvars
 *.tfplan
 k8s/.build/
+
+# Local-only notes
+GETTING_STARTED.md
+MILESTONE_1_SUMMARY.md
