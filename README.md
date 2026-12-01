@@ -325,12 +325,6 @@ gcloud auth application-default print-access-token   # verify
 pip install --no-cache-dir -e ".[dev]"
 ```
 
-## Further docs
-
-- [GETTING_STARTED.md](GETTING_STARTED.md) — step-by-step first-run walkthrough
-- [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md) — milestone tracking
-- [MILESTONE_1_SUMMARY.md](MILESTONE_1_SUMMARY.md) — backend-core milestone notes
-
 ## References
 
 - [OpenBB Platform](https://docs.openbb.co/platform)
