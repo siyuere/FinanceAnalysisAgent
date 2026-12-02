@@ -55,6 +55,64 @@ async def _resolve_cik(
     return ""
 
 
+# Tool nodes in execution order, keyed by the planner's tool name. Extract reads
+# the chunks retrieve produced, so the order matters even when steps are skipped.
+TOOL_NODES = [
+    ("retrieve", "retrieve"),
+    ("memory_lookup", "memory"),
+    ("extract", "extract"),
+    ("compute", "compute"),
+]
+DATA_TOOLS = {"retrieve", "memory_lookup", "extract"}
+
+NO_DATA_ANSWER = (
+    "No information answering this question was found in the ingested SEC "
+    "filings{scope}, so it can't be answered from the filings."
+)
+
+
+def _has_evidence(state: AgentState) -> bool:
+    """Did the tools produce anything synthesis can ground an answer in?"""
+    if state.get("retrieved_chunks"):
+        return True
+    if any(
+        m.get("status") == "success" and m.get("results")
+        for m in state.get("memory_results", [])
+    ):
+        return True
+    if any(e.get("status") == "success" for e in state.get("extractions", [])):
+        return True
+    # Computed values only count when no data tool was planned, i.e. the inputs
+    # came from the question itself. Otherwise they're the planner's guesses at
+    # figures the lookups failed to find.
+    planned = {tc.get("name") for tc in state.get("tool_plan", [])}
+    return bool(state.get("computed_values")) and not (planned & DATA_TOOLS)
+
+
+def _route_after(step: Optional[str]):
+    """Edge function: go to the next planned tool node after ``step``.
+
+    Nodes the plan didn't ask for are skipped. Extract is skipped when retrieval
+    found nothing, since it would run on an empty excerpt. Once the plan is
+    exhausted, synthesize if there's evidence, otherwise say the filings don't
+    cover it rather than let the model answer from its own knowledge.
+    """
+    names = [tool for tool, _ in TOOL_NODES]
+
+    def route(state: AgentState) -> str:
+        planned = {tc.get("name") for tc in state.get("tool_plan", [])}
+        start = names.index(step) + 1 if step else 0
+        for tool, node in TOOL_NODES[start:]:
+            if tool not in planned:
+                continue
+            if tool == "extract" and not state.get("retrieved_chunks"):
+                continue
+            return node
+        return "synthesize" if _has_evidence(state) else "no_data"
+
+    return route
+
+
 def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
     """Build the LangGraph state graph.
 
@@ -223,6 +281,7 @@ def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
         """Compute step: execute compute tools."""
         tool_plan = state.get("tool_plan", [])
         results = {}
+        calls = []
 
         for tool_call in tool_plan:
             if tool_call.get("name") == "compute":
@@ -231,6 +290,7 @@ def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
                     operation=args.get("operation", ""),
                     values=args.get("values", []),
                 )
+                calls.append(result)
                 if result.get("status") == "success":
                     results[args.get("operation", "")] = result.get("result")
 
@@ -238,11 +298,7 @@ def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
             dbg("compute", computed=results)
         return {
             "computed_values": results,
-            "tool_results": state.get("tool_results", []) + [
-                r for r in (
-                    compute_tool(op, vals) for op, vals in results.items()
-                ) if r
-            ],
+            "tool_results": state.get("tool_results", []) + calls,
         }
 
     async def synthesize_step(state: AgentState):
@@ -253,6 +309,19 @@ def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
             "answer_citations": result.get("citations", []),
         }
 
+    async def no_data_step(state: AgentState):
+        """Nothing was found: answer that directly, without calling the LLM."""
+        companies = sorted({
+            str(c) for tc in state.get("tool_plan", [])
+            if (c := tc.get("args", {}).get("company") or tc.get("args", {}).get("ticker"))
+        })
+        scope = f" for {', '.join(companies)}" if companies else ""
+        dbg("no_data", companies=companies)
+        return {
+            "answer": NO_DATA_ANSWER.format(scope=scope),
+            "answer_citations": [],
+        }
+
     # Add nodes
     graph.add_node("plan", plan_step)
     graph.add_node("retrieve", retrieve_step)
@@ -260,14 +329,15 @@ def build_graph(db_session: AsyncSession, llm_provider: LLMProvider):
     graph.add_node("extract", extract_step)
     graph.add_node("compute", compute_step)
     graph.add_node("synthesize", synthesize_step)
+    graph.add_node("no_data", no_data_step)
 
-    # Define routing
-    graph.add_edge("plan", "retrieve")
-    graph.add_edge("retrieve", "memory")
-    graph.add_edge("memory", "extract")
-    graph.add_edge("extract", "compute")
-    graph.add_edge("compute", "synthesize")
+    # Define routing: after planning and after each tool node, jump to the next
+    # node the plan needs (see _route_after).
+    graph.add_conditional_edges("plan", _route_after(None))
+    for tool, node in TOOL_NODES:
+        graph.add_conditional_edges(node, _route_after(tool))
     graph.add_edge("synthesize", END)
+    graph.add_edge("no_data", END)
 
     # Set entry point
     graph.set_entry_point("plan")
